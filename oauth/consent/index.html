@@ -26,7 +26,6 @@ input{min-height:48px;width:100%;border-radius:12px;border:1px solid #2a2f3a;bac
 <p id="status" role="status"></p>
 </main>
 <script type="module">
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 // Publishable (anon) key is a public client key. Never put secret keys here.
 const SUPABASE_URL = "https://yhrwyqlcrzfqgsuneleh.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_tgTwz7OpzVKR6S5gy7a3aQ_DGTeqotb";
@@ -39,6 +38,8 @@ if (SUPABASE_ANON_KEY.startsWith("__")) {
 } else if (!authorizationId) {
   detail.textContent = "authorization_id がありません。接続元から開き直してください。";
 } else {
+  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm")
+    .catch(() => { detail.textContent = "ライブラリ読込に失敗しました。通信環境を確認して開き直してください。"; throw new Error("cdn"); });
   const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   async function showConsent() {
     const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
