@@ -3,62 +3,70 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WIZ 接続の承認</title>
 <style>body{font-family:system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100dvh;background:#0f1115;color:#e8eaf0}
-main{max-width:420px;width:92%;background:#171a21;border:1px solid #2a2f3a;border-radius:16px;padding:24px}
+main{max-width:420px;width:92%;background:#171a21;border:1px solid #2a2f3a;border-radius:16px;padding:24px;box-sizing:border-box}
 button{min-height:48px;width:100%;border-radius:12px;border:0;font-size:16px;margin-top:12px}
-#approve{background:#4f7cff;color:#fff}#deny{background:transparent;color:#e8eaf0;border:1px solid #2a2f3a}
-#status{color:#9aa3b2;font-size:14px;min-height:1.4em}</style></head>
+input{min-height:48px;width:100%;border-radius:12px;border:1px solid #2a2f3a;background:#0f1115;color:#e8eaf0;padding:0 12px;margin-top:12px;box-sizing:border-box;font-size:16px}
+#approve,#login{background:#4f7cff;color:#fff}#deny{background:transparent;color:#e8eaf0;border:1px solid #2a2f3a}
+#status{color:#9aa3b2;font-size:14px;min-height:1.4em;word-break:break-all}
+[hidden]{display:none!important}</style></head>
 <body><main>
 <h1>WIZ 接続の承認</h1>
-<p id="detail">承認内容を確認しています…</p>
+<p id="detail">確認しています…</p>
 <p>許可されるのは限定通信のみです。業務実行・管理権限は含まれません。</p>
-<button id="approve" disabled>承認する</button>
-<button id="deny" disabled>拒否する</button>
+<section id="loginBox" hidden>
+  <p>承認には本人のログインが必要です。</p>
+  <input id="email" type="email" autocomplete="email" placeholder="メールアドレス">
+  <input id="password" type="password" autocomplete="current-password" placeholder="パスワード">
+  <button id="login">ログイン</button>
+</section>
+<section id="consentBox" hidden>
+  <button id="approve">承認する</button>
+  <button id="deny">拒否する</button>
+</section>
 <p id="status" role="status"></p>
 </main>
 <script type="module">
-// Supabase OAuth Server consent page (preparation; not yet deployed).
-// Fill SUPABASE_URL / SUPABASE_ANON_KEY at deploy time. Anon key is a
-// public client key; never put service-role or secret keys here.
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+// Publishable (anon) key is a public client key. Never put secret keys here.
 const SUPABASE_URL = "https://yhrwyqlcrzfqgsuneleh.supabase.co";
 const SUPABASE_ANON_KEY = "__ANON_KEY_AT_DEPLOY__";
 const authorizationId = new URLSearchParams(location.search).get("authorization_id");
-const status = document.getElementById("status");
-const detail = document.getElementById("detail");
-const approveBtn = document.getElementById("approve");
-const denyBtn = document.getElementById("deny");
+const $ = (id) => document.getElementById(id);
+const status = $("status"), detail = $("detail");
 
-async function api(path, options = {}) {
-  const res = await fetch(`${SUPABASE_URL}/auth/v1${path}`, {
-    ...options,
-    headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json",
-               ...(options.headers || {}) },
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
-
-async function main() {
-  if (!authorizationId) { detail.textContent = "authorization_id がありません。"; return; }
-  if (SUPABASE_ANON_KEY.startsWith("__")) {
-    detail.textContent = "未デプロイ設定です（anon key 未設定）。"; return;
+if (SUPABASE_ANON_KEY.startsWith("__")) {
+  detail.textContent = "設定未完了です（publishable key 未埋め込み）。NOAHへ連絡してください。";
+} else if (!authorizationId) {
+  detail.textContent = "authorization_id がありません。接続元から開き直してください。";
+} else {
+  const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  async function showConsent() {
+    const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
+    if (error) { status.textContent = `取得に失敗しました: ${error.message}`; return; }
+    if (data?.redirect_url) { location.href = data.redirect_url; return; }
+    detail.textContent = `クライアント: ${data?.client?.name ?? "不明"} / スコープ: ${data?.scope ?? ""}`;
+    $("loginBox").hidden = true;
+    $("consentBox").hidden = false;
   }
-  try {
-    const data = await api(`/oauth/authorizations/${encodeURIComponent(authorizationId)}`);
-    detail.textContent = `クライアント: ${data.client?.name ?? "不明"} / スコープ: ${data.scope ?? ""}`;
-    approveBtn.disabled = denyBtn.disabled = false;
-  } catch (e) { status.textContent = `取得に失敗しました: ${e.message}`; }
-}
-async function decide(action) {
-  approveBtn.disabled = denyBtn.disabled = true;
-  try {
-    const data = await api(
-      `/oauth/authorizations/${encodeURIComponent(authorizationId)}/${action}`,
-      { method: "POST", body: "{}" });
-    if (data.redirect_url) location.href = data.redirect_url;
+  async function decide(approve) {
+    $("approve").disabled = $("deny").disabled = true;
+    const fn = approve ? "approveAuthorization" : "denyAuthorization";
+    const { data, error } = await supabase.auth.oauth[fn](authorizationId);
+    if (error) { status.textContent = `失敗しました: ${error.message}`; return; }
+    if (data?.redirect_url) location.href = data.redirect_url;
     else status.textContent = "完了しました。";
-  } catch (e) { status.textContent = `失敗しました: ${e.message}`; }
+  }
+  $("approve").addEventListener("click", () => decide(true));
+  $("deny").addEventListener("click", () => decide(false));
+  $("login").addEventListener("click", async () => {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: $("email").value.trim(), password: $("password").value });
+    if (error) { status.textContent = `ログイン失敗: ${error.message}`; return; }
+    status.textContent = "";
+    showConsent();
+  });
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) showConsent();
+  else { detail.textContent = "ログインしてください。"; $("loginBox").hidden = false; }
 }
-approveBtn.addEventListener("click", () => decide("approve"));
-denyBtn.addEventListener("click", () => decide("deny"));
-main();
 </script></body></html>
